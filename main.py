@@ -3,34 +3,33 @@ from __future__ import annotations
 import os
 import socket
 from datetime import datetime
-
 from typing import Dict, List
-from uuid import UUID
+from typing import Optional
 
 from fastapi import FastAPI, HTTPException
 from fastapi import Query, Path
-from typing import Optional
+from starlette.responses import JSONResponse
 
-from models.person import PersonCreate, PersonRead, PersonUpdate
-from models.address import AddressCreate, AddressRead, AddressUpdate
+from models.course import CourseRead, CourseCreate, CourseUpdate
 from models.health import Health
+from models.student import StudentRead, StudentCreate, StudentUpdate
 
 port = int(os.environ.get("FASTAPIPORT", 8000))
 
 # -----------------------------------------------------------------------------
 # Fake in-memory "databases"
 # -----------------------------------------------------------------------------
-persons: Dict[UUID, PersonRead] = {}
-addresses: Dict[UUID, AddressRead] = {}
+students: Dict[str, StudentRead] = {}
+courses: Dict[str, CourseRead] = {}
 
 app = FastAPI(
-    title="Person/Address API",
-    description="Demo FastAPI app using Pydantic v2 models for Person and Address",
+    title="Student and Course API",
+    description="Demo FastAPI app using Pydantic v2 models for Student and Course API",
     version="0.1.0",
 )
 
 # -----------------------------------------------------------------------------
-# Address endpoints
+# Course endpoints
 # -----------------------------------------------------------------------------
 
 def make_health(echo: Optional[str], path_echo: Optional[str]=None) -> Health:
@@ -55,116 +54,121 @@ def get_health_with_path(
 ):
     return make_health(echo=echo, path_echo=path_echo)
 
-@app.post("/addresses", response_model=AddressRead, status_code=201)
-def create_address(address: AddressCreate):
-    if address.id in addresses:
-        raise HTTPException(status_code=400, detail="Address with this ID already exists")
-    addresses[address.id] = AddressRead(**address.model_dump())
-    return addresses[address.id]
+@app.post("/courses", response_model=CourseRead, status_code=201)
+def create_course(course: CourseCreate):
+    if course.id in courses:
+        raise HTTPException(status_code=400, detail="Course with this ID already exists")
+    courses[course.id] = CourseRead(**course.model_dump())
+    return courses[course.id]
 
-@app.get("/addresses", response_model=List[AddressRead])
-def list_addresses(
-    street: Optional[str] = Query(None, description="Filter by street"),
-    city: Optional[str] = Query(None, description="Filter by city"),
-    state: Optional[str] = Query(None, description="Filter by state/region"),
-    postal_code: Optional[str] = Query(None, description="Filter by postal code"),
-    country: Optional[str] = Query(None, description="Filter by country"),
+@app.get("/courses", response_model=List[CourseRead])
+def list_courses(
+    course_name: Optional[str] = Query(None, description="Filter by Course Name"),
+    class_days: Optional[str] = Query(None, description="Filter by class days"),
+    enrolled_students: Optional[str] = Query(None, description="Filter by number of enrolled students"),
 ):
-    results = list(addresses.values())
+    results = list(courses.values())
 
-    if street is not None:
-        results = [a for a in results if a.street == street]
-    if city is not None:
-        results = [a for a in results if a.city == city]
-    if state is not None:
-        results = [a for a in results if a.state == state]
-    if postal_code is not None:
-        results = [a for a in results if a.postal_code == postal_code]
-    if country is not None:
-        results = [a for a in results if a.country == country]
+    if course_name is not None:
+        results = [c for c in results if course_name.lower() in c.course_name.lower()]
+    if class_days is not None:
+        results = [c for c in results if c.class_days.lower() == class_days.lower()]
+    if enrolled_students is not None:
+        results = [c for c in results if c.enrolled_students == enrolled_students]
+
+    if not results:
+        return JSONResponse(
+            content={"message": "No courses found matching the filters"},
+            status_code=200,
+        )
 
     return results
 
-@app.get("/addresses/{address_id}", response_model=AddressRead)
-def get_address(address_id: UUID):
-    if address_id not in addresses:
-        raise HTTPException(status_code=404, detail="Address not found")
-    return addresses[address_id]
+@app.get("/courses/{course_id}", response_model=CourseRead)
+def get_course(course_id: str):
+    if course_id not in courses:
+        raise HTTPException(status_code=404, detail="Course not found")
+    return courses[course_id]
 
-@app.patch("/addresses/{address_id}", response_model=AddressRead)
-def update_address(address_id: UUID, update: AddressUpdate):
-    if address_id not in addresses:
-        raise HTTPException(status_code=404, detail="Address not found")
-    stored = addresses[address_id].model_dump()
+@app.patch("/courses/{course_id}", response_model=CourseRead)
+def update_course(course_id: str, update: CourseUpdate):
+    if course_id not in courses:
+        raise HTTPException(status_code=404, detail="Course not found")
+    stored = courses[course_id].model_dump()
     stored.update(update.model_dump(exclude_unset=True))
-    addresses[address_id] = AddressRead(**stored)
-    return addresses[address_id]
+    courses[course_id] = CourseRead(**stored)
+    return courses[course_id]
 
 # -----------------------------------------------------------------------------
-# Person endpoints
+# Student endpoints
 # -----------------------------------------------------------------------------
-@app.post("/persons", response_model=PersonRead, status_code=201)
-def create_person(person: PersonCreate):
-    # Each person gets its own UUID; stored as PersonRead
-    person_read = PersonRead(**person.model_dump())
-    persons[person_read.id] = person_read
-    return person_read
+@app.post("/students", response_model=StudentRead, status_code=201)
+def create_student(student: StudentCreate):
+    # Each student gets its own University ID; stored as StudentRead
+    student_read = StudentRead(**student.model_dump())
+    students[student_read.uni] = student_read
+    return student_read
 
-@app.get("/persons", response_model=List[PersonRead])
-def list_persons(
+@app.get("/students", response_model=List[StudentRead])
+def list_students(
     uni: Optional[str] = Query(None, description="Filter by Columbia UNI"),
     first_name: Optional[str] = Query(None, description="Filter by first name"),
     last_name: Optional[str] = Query(None, description="Filter by last name"),
     email: Optional[str] = Query(None, description="Filter by email"),
     phone: Optional[str] = Query(None, description="Filter by phone number"),
     birth_date: Optional[str] = Query(None, description="Filter by date of birth (YYYY-MM-DD)"),
-    city: Optional[str] = Query(None, description="Filter by city of at least one address"),
-    country: Optional[str] = Query(None, description="Filter by country of at least one address"),
+    course_name: Optional[str] = Query(None, description="Filter by course name"),
+    course_id: Optional[str] = Query(None, description="Filter by course Id"),
 ):
-    results = list(persons.values())
+    results = list(students.values())
 
     if uni is not None:
-        results = [p for p in results if p.uni == uni]
+        results = [s for s in results if s.uni == uni]
     if first_name is not None:
-        results = [p for p in results if p.first_name == first_name]
+        results = [s for s in results if s.first_name == first_name]
     if last_name is not None:
-        results = [p for p in results if p.last_name == last_name]
+        results = [s for s in results if s.last_name == last_name]
     if email is not None:
-        results = [p for p in results if p.email == email]
+        results = [s for s in results if s.email == email]
     if phone is not None:
-        results = [p for p in results if p.phone == phone]
+        results = [s for s in results if s.phone == phone]
     if birth_date is not None:
-        results = [p for p in results if str(p.birth_date) == birth_date]
+        results = [s for s in results if str(s.birth_date) == birth_date]
 
-    # nested address filtering
-    if city is not None:
-        results = [p for p in results if any(addr.city == city for addr in p.addresses)]
-    if country is not None:
-        results = [p for p in results if any(addr.country == country for addr in p.addresses)]
+    # nested course filtering
+    if course_name is not None:
+        results = [s for s in results if any(cors.course_name == course_name for cors in s.courses)]
+    if course_id is not None:
+        results = [s for s in results if any(cors.id == course_id for cors in s.courses)]
+    if not results:
+        return JSONResponse(
+            content={"message": "No students found matching the filters"},
+            status_code=200,
+        )
 
     return results
 
-@app.get("/persons/{person_id}", response_model=PersonRead)
-def get_person(person_id: UUID):
-    if person_id not in persons:
-        raise HTTPException(status_code=404, detail="Person not found")
-    return persons[person_id]
+@app.get("/students/{student_id}", response_model=StudentRead)
+def get_student(student_uni: str):
+    if student_uni not in students:
+        raise HTTPException(status_code=404, detail="Student not found")
+    return students[student_uni]
 
-@app.patch("/persons/{person_id}", response_model=PersonRead)
-def update_person(person_id: UUID, update: PersonUpdate):
-    if person_id not in persons:
-        raise HTTPException(status_code=404, detail="Person not found")
-    stored = persons[person_id].model_dump()
+@app.patch("/students/{student_id}", response_model=StudentRead)
+def update_student(student_uni: str, update: StudentUpdate):
+    if student_uni not in students:
+        raise HTTPException(status_code=404, detail="Student not found")
+    stored = students[student_uni].model_dump()
     stored.update(update.model_dump(exclude_unset=True))
-    persons[person_id] = PersonRead(**stored)
-    return persons[person_id]
+    students[student_uni] = StudentRead(**stored)
+    return students[student_uni]
 
 # -----------------------------------------------------------------------------
 # Root
 # -----------------------------------------------------------------------------
 @app.get("/")
 def root():
-    return {"message": "Welcome to the Person/Address API. See /docs for OpenAPI UI."}
+    return {"message": "Welcome to the Student/Course API. See /docs for OpenAPI UI."}
 
 # -----------------------------------------------------------------------------
 # Entrypoint for `python main.py`
