@@ -99,6 +99,12 @@ def update_course(course_id: str, update: CourseUpdate):
     courses[course_id] = CourseRead(**stored)
     return courses[course_id]
 
+@app.delete("/courses/{course_id}", status_code=204)
+def delete_course(course_id: str):
+    if course_id not in courses:
+        raise HTTPException(status_code=404, detail="Course not found")
+    del courses[course_id]
+
 # -----------------------------------------------------------------------------
 # Student endpoints
 # -----------------------------------------------------------------------------
@@ -162,6 +168,12 @@ def update_student(student_uni: str, update: StudentUpdate):
     stored.update(update.model_dump(exclude_unset=True))
     students[student_uni] = StudentRead(**stored)
     return students[student_uni]
+
+@app.delete("/students/{student_id}", status_code=204)
+def delete_student(student_uni: str):
+    if student_uni not in students:
+        raise HTTPException(status_code=404, detail="Student not found")
+    del students[student_uni]
 
 # -----------------------------------------------------------------------------
 # Root
